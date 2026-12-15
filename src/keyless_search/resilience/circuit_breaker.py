@@ -20,41 +20,40 @@ class CircuitState(StrEnum):
 
 @dataclass(frozen=True, slots=True)
 class BreakerPolicy:
-    """When a circuit opens and how long it stays open.
-
-    Every trip in a row doubles the cooldown, so a provider that is out of quota
-    gets probed rarely while the next provider serves the traffic. A Retry-After
-    hint from the provider opens the circuit at once and sets the cooldown.
-    """
+    """When a circuit opens and how long it stays open."""
 
     failure_threshold: int = 1
     base_cooldown_seconds: float = 60
     max_cooldown_seconds: float = 3600
 
-    def cooldown_seconds(self, trips: int, retry_after: float | None) -> float:
+    def cooldown_seconds(
+        self, consecutive_trips: int, retry_after: float | None
+    ) -> float:
+        """Double the cooldown with every trip in a row, unless the provider named a pause."""
         if retry_after is None:
-            seconds = self.base_cooldown_seconds * 2 ** (trips - 1)
+            seconds = self.base_cooldown_seconds * 2 ** (consecutive_trips - 1)
         else:
             seconds = retry_after
         return min(max(seconds, 1), self.max_cooldown_seconds)
 
 
 @dataclass(frozen=True, slots=True)
-class _Admission:
-    generation: int
+class _Call:
+    phase: int
     is_probe: bool
 
 
 class CircuitBreaker:
     """Guards the calls to one provider.
 
-    closed     every call passes; ``failure_threshold`` failures in a row open it
-    open       every call is refused until the cooldown has passed
-    half-open  one probe passes; success closes the circuit, failure opens it
-               again with a longer cooldown
+    closed     Calls pass. ``failure_threshold`` failures in a row open the circuit.
+    open       Calls are refused until the cooldown has passed.
+    half-open  One probe call passes. Success closes the circuit, failure opens
+               it again for twice as long.
 
-    Each outcome is matched to the phase its call started in: a slow call that
-    began before the circuit opened or recovered cannot flip the state later.
+    Calls overlap in asyncio, so every call remembers the phase it was admitted
+    in. If the circuit has opened or closed since then, the call's outcome says
+    nothing about the provider's current health and is ignored.
     """
 
     def __init__(
@@ -67,80 +66,80 @@ class CircuitBreaker:
         self._name = name
         self._policy = policy or BreakerPolicy()
         self._clock = clock
+        self._open_until: float | None = None
         self._consecutive_failures = 0
-        self._trips = 0
-        self._retry_at: float | None = None
+        self._consecutive_trips = 0
         self._probe_in_flight = False
-        self._generation = 0
+        self._phase = 0
 
     @property
     def state(self) -> CircuitState:
-        if self._retry_at is None:
+        if self._open_until is None:
             return CircuitState.CLOSED
-        if self._clock() < self._retry_at:
+        if self._clock() < self._open_until:
             return CircuitState.OPEN
         return CircuitState.HALF_OPEN
 
     @contextmanager
     def guard(self) -> Generator[None]:
-        """Admit one call or raise CircuitOpenError, then record how it went.
+        """Admit one call or raise CircuitOpenError, then record how the call went.
 
-        A ProviderUnavailableError from the block counts as a failure and a clean
-        exit as a success. Any other exception, cancellation included, leaves the
-        circuit as it was.
+        ProviderUnavailableError counts as a failure and a clean exit as a
+        success. Any other exception, cancellation included, changes nothing.
         """
-        admission = self._admit()
+        call = self._admit()
         try:
             yield
         except ProviderUnavailableError as error:
-            self._record_failure(admission, error)
+            self._record_failure(call, error)
             raise
         else:
-            self._record_success(admission)
+            self._record_success(call)
         finally:
-            if admission.is_probe:
+            if call.is_probe:
                 self._probe_in_flight = False
 
-    def _admit(self) -> _Admission:
+    def _admit(self) -> _Call:
         state = self.state
         if state is CircuitState.CLOSED:
-            return _Admission(self._generation, is_probe=False)
+            return _Call(self._phase, is_probe=False)
         if state is CircuitState.HALF_OPEN and not self._probe_in_flight:
             self._probe_in_flight = True
-            return _Admission(self._generation, is_probe=True)
+            return _Call(self._phase, is_probe=True)
         raise CircuitOpenError(f"Circuit {self._name} is {state}")
 
-    def _record_success(self, admission: _Admission) -> None:
-        if admission.generation != self._generation:
+    def _record_success(self, call: _Call) -> None:
+        if call.phase != self._phase:
             return
-        if admission.is_probe:
+        if call.is_probe:
             self._close()
         else:
             self._consecutive_failures = 0
 
-    def _record_failure(
-        self, admission: _Admission, error: ProviderUnavailableError
-    ) -> None:
-        if admission.generation != self._generation:
+    def _record_failure(self, call: _Call, error: ProviderUnavailableError) -> None:
+        if call.phase != self._phase:
             return
         self._consecutive_failures += 1
-        if (
-            admission.is_probe
+        should_open = (
+            call.is_probe
             or error.retry_after is not None
             or self._consecutive_failures >= self._policy.failure_threshold
-        ):
+        )
+        if should_open:
             self._open(error)
 
     def _open(self, error: ProviderUnavailableError) -> None:
-        self._trips += 1
-        cooldown = self._policy.cooldown_seconds(self._trips, error.retry_after)
-        self._retry_at = self._clock() + cooldown
-        self._generation += 1
+        self._consecutive_trips += 1
+        cooldown = self._policy.cooldown_seconds(
+            self._consecutive_trips, error.retry_after
+        )
+        self._open_until = self._clock() + cooldown
+        self._phase += 1
         logger.warning("Circuit %s opened for %.0fs: %s", self._name, cooldown, error)
 
     def _close(self) -> None:
+        self._open_until = None
         self._consecutive_failures = 0
-        self._trips = 0
-        self._retry_at = None
-        self._generation += 1
+        self._consecutive_trips = 0
+        self._phase += 1
         logger.info("Circuit %s closed", self._name)
