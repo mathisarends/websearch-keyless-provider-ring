@@ -4,9 +4,6 @@ Web search without API keys. Four public search APIs sit behind a single call.
 Each API has its own circuit breaker, and every query goes to the best provider
 that is healthy at that moment.
 
-This repository is an architecture reference. It extracts the provider ring from
-Cara's `web_search` extension into a small standalone package.
-
 ```bash
 uv sync
 uv run python -m keyless_search "python asyncio timeout" --limit 3
