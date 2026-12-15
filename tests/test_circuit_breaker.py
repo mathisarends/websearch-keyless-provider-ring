@@ -26,6 +26,21 @@ def _succeed(breaker: CircuitBreaker) -> None:
         pass
 
 
+class _SlowCall:
+    """A call that is admitted now and reports its outcome later, as concurrent calls do."""
+
+    def __init__(self, breaker: CircuitBreaker) -> None:
+        self._guard = breaker.guard()
+        self._guard.__enter__()
+
+    def succeed(self) -> None:
+        self._guard.__exit__(None, None, None)
+
+    def fail(self) -> None:
+        error = ProviderUnavailableError("slow call failed")
+        self._guard.__exit__(ProviderUnavailableError, error, None)
+
+
 class TestClosedCircuit:
     def test_opens_once_failures_reach_the_threshold(self, clock: FakeClock) -> None:
         policy = BreakerPolicy(failure_threshold=2)
@@ -122,18 +137,17 @@ class TestOutcomesFromAnEarlierPhase:
     def test_late_success_cannot_close_a_circuit_that_opened_meanwhile(
         self, breaker: CircuitBreaker
     ) -> None:
-        with breaker.guard():
-            _fail(breaker)
+        slow_call = _SlowCall(breaker)
+        _fail(breaker)
+        slow_call.succeed()
         assert breaker.state is CircuitState.OPEN
 
     def test_late_failure_cannot_reopen_a_circuit_that_recovered_meanwhile(
         self, breaker: CircuitBreaker, clock: FakeClock
     ) -> None:
-        slow_call = breaker.guard()
-        slow_call.__enter__()
+        slow_call = _SlowCall(breaker)
         _fail(breaker)
         clock.advance(60)
         _succeed(breaker)
-        late_failure = ProviderUnavailableError("slow call failed late")
-        slow_call.__exit__(ProviderUnavailableError, late_failure, None)
+        slow_call.fail()
         assert breaker.state is CircuitState.CLOSED

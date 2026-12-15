@@ -1,5 +1,4 @@
 import asyncio
-import logging
 from collections.abc import Awaitable, Callable, Sequence
 from time import monotonic
 
@@ -10,18 +9,16 @@ from .errors import (
     ProviderUnavailableError,
 )
 
-logger = logging.getLogger(__name__)
-
 
 class ProviderRing[Name: str, Result, **Params]:
-    """Calls interchangeable providers in priority order, each behind its own breaker.
+    """Calls interchangeable providers in priority order. Each provider has its own breaker.
 
     The first provider that answers wins. A failing provider is skipped until its
-    breaker lets a probe through, so traffic falls back to the next provider in
-    line and returns to the preferred one as soon as it recovers.
+    breaker lets a probe through. In the meantime, traffic goes to the next
+    provider in line, and it returns to the preferred one once that recovers.
 
-    The ring knows nothing about HTTP: providers report a temporary outage as
-    ProviderUnavailableError. Every other exception propagates unchanged.
+    The ring knows nothing about HTTP. Providers report a temporary outage as
+    ProviderUnavailableError, and every other exception passes through unchanged.
     """
 
     def __init__(
@@ -33,37 +30,28 @@ class ProviderRing[Name: str, Result, **Params]:
         breaker_policy: BreakerPolicy | None = None,
         clock: Clock = monotonic,
     ) -> None:
-        self._purpose = purpose
-        self._providers = tuple(providers)
-        self._timeout_seconds = timeout_seconds
-        self._breakers = {
-            name: CircuitBreaker(
-                f"{purpose}/{name}", policy=breaker_policy, clock=clock
-            )
-            for name, _ in self._providers
-        }
-        if len(self._breakers) != len(self._providers):
+        names = [name for name, _ in providers]
+        if len(set(names)) != len(names):
             raise ValueError("Every provider in a ring needs a unique name.")
+        self._purpose = purpose
+        self._timeout_seconds = timeout_seconds
+        self._members = [
+            (name, provider, CircuitBreaker(name, policy=breaker_policy, clock=clock))
+            for name, provider in providers
+        ]
 
     def circuit_states(self) -> dict[Name, CircuitState]:
-        return {name: breaker.state for name, breaker in self._breakers.items()}
+        return {name: breaker.state for name, _, breaker in self._members}
 
     async def __call__(
         self, *args: Params.args, **kwargs: Params.kwargs
     ) -> tuple[Name, Result]:
-        for name, provider in self._providers:
+        """Return the name and the answer of the first provider that answers."""
+        for name, provider, breaker in self._members:
             try:
-                with self._breakers[name].guard():
+                with breaker.guard():
                     result = await self._call_with_timeout(provider, *args, **kwargs)
-            except CircuitOpenError:
-                continue
-            except ProviderUnavailableError as error:
-                logger.info(
-                    "%s provider %s failed (%s), trying the next one",
-                    self._purpose,
-                    name,
-                    error,
-                )
+            except (CircuitOpenError, ProviderUnavailableError):
                 continue
             return name, result
         raise AllProvidersUnavailableError(
