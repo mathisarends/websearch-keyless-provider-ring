@@ -1,8 +1,8 @@
-"""Adapters for search APIs that need no API key.
+"""One adapter for each search API that works without a key.
 
-Each adapter maps a SearchQuery onto one vendor API and reports failures through
-the ring's error contract: ProviderUnavailableError for an outage, a quota limit
-or a malformed answer, RequestRejectedError for a request the vendor refuses.
+An adapter turns a SearchQuery into one vendor request and the answer into
+SearchHits. It sends and parses through ``http`` and ``mcp``, so its failures
+already follow the ring's error contract.
 """
 
 from .exa import Exa

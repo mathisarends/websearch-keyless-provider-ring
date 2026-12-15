@@ -1,13 +1,20 @@
+"""The contract between providers and the ring.
+
+The ring and the circuit breakers decide only by the type of an exception, so a
+provider has to say which kind of failure happened.
+"""
+
+
 class ProviderError(Exception):
-    """Base class for every error a provider ring or its providers raise."""
+    """Base class for every error raised by a ring or its providers."""
 
 
 class ProviderUnavailableError(ProviderError):
-    """A provider cannot serve the request right now.
+    """The provider cannot answer right now; another provider may.
 
-    This is the only failure a circuit breaker counts and the only one the ring
-    fails over on. ``retry_after`` is the provider's own hint in seconds, if it
-    gave one.
+    Raised for an outage, a quota limit, a timeout or a malformed answer. The
+    ring tries the next provider and the breaker counts a failure.
+    ``retry_after`` is the pause in seconds the provider asked for, if any.
     """
 
     def __init__(self, reason: str, *, retry_after: float | None = None) -> None:
@@ -15,17 +22,17 @@ class ProviderUnavailableError(ProviderError):
         self.retry_after = retry_after
 
 
-class RequestRejectedError(ProviderError, ValueError):
-    """A provider refused the request itself.
+class RequestRejectedError(ProviderError):
+    """The provider refused the request itself; every other provider would too.
 
-    The ring does not fail over, because the next provider would refuse the same
-    request, and the breaker does not count it, because the provider is healthy.
+    The ring raises it to the caller at once, and the breaker does not count it,
+    because the provider is healthy.
     """
 
 
 class CircuitOpenError(ProviderError):
-    """A circuit breaker refused the call without contacting the provider."""
+    """The breaker refused the call without contacting the provider."""
 
 
 class AllProvidersUnavailableError(ProviderError):
-    """Every provider in the ring failed or sits behind an open circuit."""
+    """Every provider in the ring failed or is behind an open circuit."""
