@@ -16,15 +16,16 @@ uv run pytest
 ```python
 async with httpx2.AsyncClient(headers={"User-Agent": "my-app"}) as http_client:
     web_search = WebSearch(http_client)
-    result = await web_search.search("python asyncio timeout", limit=3)
+    result = await web_search("python asyncio timeout", limit=3)
 
 result.provider  # ProviderName.EXA
 result.hits  # [SearchHit(url=..., title=..., snippet=...), ...]
+web_search.circuit_states()  # {ProviderName.EXA: CircuitState.CLOSED, ...}
 ```
 
 ## How a query flows
 
-1. `WebSearch.search` checks the input by building a `SearchQuery`. An empty
+1. Calling `WebSearch` checks the input by building a `SearchQuery`. An empty
    query or a limit outside 1–10 fails here, before any provider sees it.
 2. The `ProviderRing` asks the providers in priority order: Exa, Keenable,
    Parallel, then Firecrawl.

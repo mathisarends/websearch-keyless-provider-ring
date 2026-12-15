@@ -47,7 +47,8 @@ class WebSearch:
             clock=clock,
         )
 
-    async def search(self, text: str, limit: int = 5) -> SearchResult:
+    async def __call__(self, text: str, limit: int = 5) -> SearchResult:
+        """Return the hits of the best provider that can answer right now."""
         query = SearchQuery(text=text, limit=limit)
         provider, hits = await self._provider_ring(query)
         return SearchResult(provider=provider, hits=hits)
