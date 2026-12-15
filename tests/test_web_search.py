@@ -54,7 +54,7 @@ class TestProviders:
             )
 
         async with _web_search(vendors, clock) as web_search:
-            result = await web_search.search("  python ", limit=2)
+            result = await web_search("  python ", limit=2)
 
         hit = SearchHit(
             url="https://python.org", title="Python", snippet="The language"
@@ -90,11 +90,11 @@ class TestProviders:
             return httpx2.Response(200, json={"success": True, "data": {"web": [hit]}})
 
         async with _web_search(vendors, clock) as web_search:
-            first = await web_search.search("python")
-            second = await web_search.search("python")
+            first = await web_search("python")
+            second = await web_search("python")
             exa_recovered = True
             clock.advance(60)
-            recovered = await web_search.search("python")
+            recovered = await web_search("python")
 
         assert first.provider is ProviderName.FIRECRAWL
         assert first.hits[0].snippet == "Python"
@@ -114,7 +114,7 @@ class TestProviders:
             )
 
         async with _web_search(vendors, clock) as web_search:
-            result = await web_search.search("python")
+            result = await web_search("python")
 
         assert result.provider is ProviderName.KEENABLE
 
@@ -133,7 +133,7 @@ class TestCircuits:
             with pytest.raises(
                 AllProvidersUnavailableError, match="temporarily unavailable"
             ):
-                await web_search.search("python")
+                await web_search("python")
             clock.advance(60)
             after_a_minute = web_search.circuit_states()
             clock.advance(540)
@@ -159,7 +159,7 @@ class TestCircuits:
 
         async with _web_search(vendors, clock) as web_search:
             with pytest.raises(RequestRejectedError, match=r"mcp\.exa\.ai rejected"):
-                await web_search.search("python")
+                await web_search("python")
             states = web_search.circuit_states()
 
         assert calls == [EXA]
@@ -180,6 +180,6 @@ class TestCircuits:
 
         async with _web_search(vendors, clock) as web_search:
             with pytest.raises(ValueError, match="validation error"):
-                await web_search.search(text, limit)
+                await web_search(text, limit)
 
         assert calls == []

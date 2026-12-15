@@ -13,7 +13,7 @@ async def _search(text: str, limit: int) -> SearchResult:
         headers={"User-Agent": "keyless-search"}
     ) as http_client:
         web_search = WebSearch(http_client)
-        return await web_search.search(text, limit)
+        return await web_search(text, limit)
 
 
 def _print_result(result: SearchResult) -> None:
