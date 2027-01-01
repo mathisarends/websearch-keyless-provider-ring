@@ -33,13 +33,6 @@ async def main() -> None:
 asyncio.run(main())
 ```
 
-```text
-Answered by exa
-Coroutines and tasks — Python 3.15.3 documentation https://docs.python.org/3/library/asyncio-task.html
-Put a Deadline on a Wait | Many Waits at Once — Python Land https://learn.python.land/lesson/async-python/many-waits-at-once/put-a-deadline-on-a-wait
-Timeouts and cancellation · Tour of Python https://tourofpython.dev/tour/12-concurrency/07-timeouts/
-```
-
 Each hit has a `url`, a `title` and a `snippet` of up to 1000 characters.
 `limit` goes from 1 to 10. To search from the shell, run
 `uvx --from git+https://github.com/mathisarends/websearch-keyless-provider-ring keyless-search "python asyncio timeout"`.
