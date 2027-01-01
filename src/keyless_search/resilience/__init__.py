@@ -8,7 +8,7 @@ from .errors import (
     ProviderUnavailableError,
     RequestRejectedError,
 )
-from .provider_ring import ProviderRing
+from .provider_ring import Circuits, ProviderRing
 
 __all__ = [
     "AllProvidersUnavailableError",
@@ -16,6 +16,7 @@ __all__ = [
     "CircuitBreaker",
     "CircuitOpenError",
     "CircuitState",
+    "Circuits",
     "Clock",
     "ProviderError",
     "ProviderRing",

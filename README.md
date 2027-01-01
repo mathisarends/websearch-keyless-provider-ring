@@ -1,126 +1,119 @@
 # keyless-search
 
-Web search without API keys. Four public search APIs sit behind a single call.
-Each API has its own circuit breaker, and every query goes to the best provider
-that is healthy at that moment.
+Web search for Python without an API key. One call asks Exa, Keenable, Parallel
+and Firecrawl in that order and returns the first answer. A provider that fails
+or runs out of its free quota is skipped until it recovers.
+
+## Quickstart
+
+You'll need Python 3.13+. Install from GitHub:
 
 ```bash
-uv sync
-uv run python -m keyless_search "python asyncio timeout" --limit 3
-uv run pytest
+uv add git+https://github.com/mathisarends/websearch-keyless-provider-ring
 ```
 
 ```python
-async with httpx2.AsyncClient(headers={"User-Agent": "my-app"}) as http_client:
-    web_search = WebSearch(http_client)
-    result = await web_search("python asyncio timeout", limit=3)
+import asyncio
 
-result.provider  # ProviderName.EXA
-result.hits  # [SearchHit(url=..., title=..., snippet=...), ...]
-web_search.circuit_states()  # {ProviderName.EXA: CircuitState.CLOSED, ...}
+import httpx2
+
+from keyless_search import WebSearch
+
+
+async def main() -> None:
+    async with httpx2.AsyncClient(headers={"User-Agent": "my-app"}) as http_client:
+        web_search = WebSearch(http_client)
+        result = await web_search("python asyncio timeout", limit=3)
+
+        print("Answered by", result.provider)
+        for hit in result.hits:
+            print(hit.title, hit.url)
+
+
+asyncio.run(main())
 ```
 
-## How a query flows
-
-1. Calling `WebSearch` checks the input by building a `SearchQuery`. An empty
-   query or a limit outside 1–10 fails here, before any provider sees it.
-2. The `ProviderRing` asks the providers in priority order: Exa, Keenable,
-   Parallel, then Firecrawl.
-3. Each provider's `CircuitBreaker` decides whether the call goes through. A
-   provider that is cooling down is skipped without a request.
-4. The adapter sends the request. `providers/http.py` turns every HTTP outcome
-   into one of two errors: `ProviderUnavailableError` or `RequestRejectedError`.
-5. The first answer wins. If no provider can answer, the ring raises
-   `AllProvidersUnavailableError`.
-
-## Layout
-
-```
-keyless_search/
-├── web_search.py          composition root: provider priority and input validation
-├── models.py              SearchQuery, SearchHit, SearchResult, ProviderName
-├── resilience/            generic; knows nothing about search or HTTP
-│   ├── errors.py              the contract between providers and the ring
-│   ├── circuit_breaker.py     one breaker per provider
-│   └── provider_ring.py       failover in priority order, with a timeout per attempt
-└── providers/             one adapter per vendor API
-    ├── http.py                turns HTTP outcomes into the error contract
-    ├── mcp.py                 a single tool call on a public MCP server
-    ├── vendor_hits.py         the hit shape that the JSON vendors share
-    └── exa.py  keenable.py  parallel.py  firecrawl.py
+```text
+Answered by exa
+Coroutines and tasks — Python 3.15.3 documentation https://docs.python.org/3/library/asyncio-task.html
+Put a Deadline on a Wait | Many Waits at Once — Python Land https://learn.python.land/lesson/async-python/many-waits-at-once/put-a-deadline-on-a-wait
+Timeouts and cancellation · Tour of Python https://tourofpython.dev/tour/12-concurrency/07-timeouts/
 ```
 
-Dependencies point inwards. `web_search` connects `providers` to a
-`ProviderRing`. `providers` depend on `models` and on the error contract.
-`resilience` depends on nothing in this package, so it can manage any other kind
-of provider too, for example weather, geocoding or LLM APIs.
+Each hit has a `url`, a `title` and a `snippet` of up to 1000 characters.
+`limit` goes from 1 to 10. To search from the shell, run
+`uvx --from git+https://github.com/mathisarends/websearch-keyless-provider-ring keyless-search "python asyncio timeout"`.
 
-## Error contract
-
-The ring and the breakers decide only by the type of an exception.
-
-| An adapter raises | When | The ring | The breaker |
-|---|---|---|---|
-| `ProviderUnavailableError` | outage, 429 or 5xx, network error, malformed answer, timeout | asks the next provider | counts a failure |
-| `RequestRejectedError` | 400, 413 or 422: the request itself is wrong | raises it to the caller | ignores it |
-| any other exception | bugs, cancellation | raises it to the caller | ignores it |
-
-## Circuit breaker
-
-```
-            failures reach the threshold,
-            or the provider sends Retry-After
-   CLOSED ──────────────────────────────────▶ OPEN
-     ▲                                          │  the cooldown has passed
-     │  the probe succeeds                      ▼
-     └──────────────────────────────────── HALF-OPEN ── the probe fails ──▶ OPEN, twice as long
-```
-
-- **Cooldown.** It starts at 60 s and doubles with every further trip in a row,
-  up to one hour. A provider that is out of quota is therefore probed only
-  rarely. A successful probe resets the cooldown to 60 s.
-- **Retry-After.** If the provider names a pause in seconds, the circuit opens
-  at once for exactly that long.
-- **One probe at a time.** While a half-open provider is being probed, other
-  calls go to the next provider instead of piling onto one that may still be
-  down.
-- **Phases.** Calls overlap in asyncio, so each call remembers the phase it was
-  admitted in. A slow call that started before the circuit opened or recovered
-  cannot change the state afterwards.
-- **Injected clock.** Breakers read the time from a `Clock`, so tests move time
-  forward explicitly.
-
-The default `failure_threshold` is 1. With keyless quotas, a single 429 already
-means that the provider will not answer for a while. To change this, pass a
-`BreakerPolicy` to `ProviderRing`.
-
-## Providers
-
-In priority order:
-
-| Provider | Endpoint |
-|---|---|
-| Exa | `mcp.exa.ai/mcp` |
-| Keenable | `api.keenable.ai/v1/search/public` |
-| Parallel | `search.parallel.ai/mcp` |
-| Firecrawl | `api.firecrawl.dev/v2/search`; its keyless quota is the smallest, so it comes last |
-
-## Extending
-
-**Add a provider:** write an adapter in `providers/`, which is a class with
-`async __call__(query: SearchQuery) -> list[SearchHit]`. It sends through
-`post_json` and `parse_json`, or through `call_mcp_tool`, so its errors already
-follow the contract. Then add a `ProviderName` and put the adapter into the
-priority list in `WebSearch`. The ring and the breakers stay as they are.
-
-**Reuse the ring:** `ProviderRing` is generic over the provider names, the result
-type and the call signature.
+## Handle failures
 
 ```python
+from pydantic import ValidationError
+
+from keyless_search import AllProvidersUnavailableError, RequestRejectedError
+
+try:
+    result = await web_search(question)
+except AllProvidersUnavailableError:
+    ...  # every provider is down or cooling off, so try again later
+except RequestRejectedError:
+    ...  # a provider refused this query itself, so a retry will not help
+except ValidationError:
+    ...  # the query is empty or the limit is outside 1 to 10
+```
+
+A provider gets five seconds to answer before the next one is asked. Change
+that with `WebSearch(http_client, timeout_seconds=10)`.
+
+## Check which providers are healthy
+
+```python
+for provider, state in web_search.circuit.states.items():
+    print(provider, state)
+```
+
+```text
+exa closed
+keenable closed
+parallel closed
+firecrawl closed
+```
+
+## How the circuit breaker works
+
+Every provider has its own breaker. A closed circuit lets calls through, and an
+open one skips the provider without sending a request.
+
+```mermaid
+stateDiagram-v2
+    state "Half-open" as HalfOpen
+    [*] --> Closed
+    Closed --> Open: the provider fails
+    Open --> HalfOpen: the cooldown has passed
+    HalfOpen --> Closed: the probe succeeds
+    HalfOpen --> Open: the probe fails, the cooldown doubles
+```
+
+The cooldown starts at 60 seconds and doubles up to one hour. If the provider
+sends `Retry-After`, the circuit stays open for exactly that long. A half-open
+circuit lets one probe through, and other calls go to the next provider until
+that probe returns.
+
+## Fail over between your own providers
+
+The ring behind `WebSearch` works for any set of interchangeable async
+functions, for example two weather APIs.
+
+```python
+from keyless_search.resilience import BreakerPolicy, ProviderRing
+
 forecast_ring = ProviderRing(
     "weather",
-    [(WeatherProvider.OPEN_METEO, open_meteo), (WeatherProvider.WTTR, wttr)],
+    [("open-meteo", open_meteo), ("wttr", wttr)],
     timeout_seconds=8,
+    breaker_policy=BreakerPolicy(failure_threshold=3),
 )
-provider, forecast = await forecast_ring(coordinates)
+provider, forecast = await forecast_ring("Münster")
 ```
+
+A function raises `ProviderUnavailableError` when it cannot answer right now.
+The ring then asks the next one. Any other exception goes to the caller.

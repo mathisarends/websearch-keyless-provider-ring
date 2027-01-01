@@ -5,7 +5,7 @@ import httpx2
 
 from .models import ProviderName, SearchHit, SearchQuery, SearchResult
 from .providers import Exa, Firecrawl, Keenable, Parallel
-from .resilience import CircuitState, Clock, ProviderRing
+from .resilience import Circuits, Clock, ProviderRing
 
 
 class SearchProvider(Protocol):
@@ -53,5 +53,7 @@ class WebSearch:
         provider, hits = await self._provider_ring(query)
         return SearchResult(provider=provider, hits=hits)
 
-    def circuit_states(self) -> dict[ProviderName, CircuitState]:
-        return self._provider_ring.circuit_states()
+    @property
+    def circuit(self) -> Circuits[ProviderName]:
+        """The breakers of this search, for example ``web_search.circuit.states``."""
+        return self._provider_ring.circuit
