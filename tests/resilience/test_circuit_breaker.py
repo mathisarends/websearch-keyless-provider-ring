@@ -1,3 +1,5 @@
+import asyncio
+
 import pytest
 from fakes import FakeClock
 
@@ -27,8 +29,6 @@ def _succeed(breaker: CircuitBreaker) -> None:
 
 
 class _SlowCall:
-    """A call that is admitted now and reports its outcome later, as concurrent calls do."""
-
     def __init__(self, breaker: CircuitBreaker) -> None:
         self._guard = breaker.guard()
         self._guard.__enter__()
@@ -74,6 +74,13 @@ class TestClosedCircuit:
     ) -> None:
         with pytest.raises(RequestRejectedError), breaker.guard():
             raise RequestRejectedError("bad request")
+        assert breaker.state is CircuitState.CLOSED
+
+    def test_cancelled_call_does_not_count_as_failure(
+        self, breaker: CircuitBreaker
+    ) -> None:
+        with pytest.raises(asyncio.CancelledError), breaker.guard():
+            raise asyncio.CancelledError
         assert breaker.state is CircuitState.CLOSED
 
 

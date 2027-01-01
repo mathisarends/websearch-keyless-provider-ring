@@ -2,7 +2,8 @@
 
 Web search for Python without an API key. One call asks Exa, Keenable, Parallel
 and Firecrawl in that order and returns the first answer. A provider that fails
-or runs out of its free quota is skipped until it recovers.
+or runs out of its free quota is skipped until it recovers. Firecrawl comes last
+because its keyless quota is the smallest.
 
 ## Quickstart
 
@@ -108,5 +109,6 @@ forecast_ring = ProviderRing(
 provider, forecast = await forecast_ring("Münster")
 ```
 
-A function raises `ProviderUnavailableError` when it cannot answer right now.
-The ring then asks the next one. Any other exception goes to the caller.
+A function raises `ProviderUnavailableError` when it cannot answer right now,
+with `retry_after` in seconds if it knows how long to wait. The ring then asks
+the next one. Any other exception goes to the caller and does not open the circuit.

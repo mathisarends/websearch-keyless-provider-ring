@@ -20,12 +20,6 @@ class SearchProvider(Protocol):
 
 
 class WebSearch:
-    """Web search without API keys: each query goes to the best provider available.
-
-    This is the composition root. It sets the provider priority and hands the
-    providers to a ProviderRing, which handles failover and the circuit breakers.
-    """
-
     def __init__(
         self,
         http_client: httpx2.AsyncClient,
@@ -33,7 +27,6 @@ class WebSearch:
         timeout_seconds: float = 5,
         clock: Clock = monotonic,
     ) -> None:
-        # Best results first. Firecrawl comes last because its keyless quota is the smallest.
         search_providers: list[tuple[ProviderName, SearchProvider]] = [
             (ProviderName.EXA, Exa(http_client)),
             (ProviderName.KEENABLE, Keenable(http_client)),
@@ -48,12 +41,10 @@ class WebSearch:
         )
 
     async def __call__(self, text: str, limit: int = 5) -> SearchResult:
-        """Return the hits of the best provider that can answer right now."""
         query = SearchQuery(text=text, limit=limit)
         provider, hits = await self._provider_ring(query)
         return SearchResult(provider=provider, hits=hits)
 
     @property
     def circuit(self) -> Circuits[ProviderName]:
-        """The breakers of this search, for example ``web_search.circuit.states``."""
         return self._provider_ring.circuit

@@ -1,12 +1,3 @@
-"""Calls one tool on a public MCP server.
-
-Exa and Parallel offer their search without an API key only through public MCP
-servers. Their REST APIs require a key. A single MCP tool call is a JSON-RPC
-request sent by HTTP POST. The server answers either with plain JSON or with a
-stream of server-sent events, and the reply is the message that carries our
-request id. That is all of MCP these adapters need, so there is no SDK.
-"""
-
 from collections.abc import Iterator, Mapping
 
 import httpx2
@@ -38,9 +29,9 @@ async def call_mcp_tool(
     http_client: httpx2.AsyncClient,
     url: str,
     tool: str,
+    *,
     arguments: Mapping[str, object],
 ) -> str:
-    """Return the text that ``tool`` answers with."""
     request = {
         "jsonrpc": "2.0",
         "id": _REQUEST_ID,
