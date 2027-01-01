@@ -67,7 +67,7 @@ class TestFailover:
     ) -> None:
         primary.failure = ProviderUnavailableError("down")
         assert await ring("ping") == (Backend.SECONDARY, "secondary: ping")
-        assert ring.circuit_states()[Backend.PRIMARY] is CircuitState.OPEN
+        assert ring.circuit.states[Backend.PRIMARY] is CircuitState.OPEN
 
     @pytest.mark.asyncio
     async def test_open_circuit_skips_the_provider_without_calling_it(
@@ -87,7 +87,7 @@ class TestFailover:
         primary.failure = None
         clock.advance(60)
         assert await ring("ping") == (Backend.PRIMARY, "primary: ping")
-        assert ring.circuit_states()[Backend.PRIMARY] is CircuitState.CLOSED
+        assert ring.circuit.states[Backend.PRIMARY] is CircuitState.CLOSED
 
     @pytest.mark.asyncio
     async def test_slow_provider_times_out_and_hands_over(
@@ -95,7 +95,7 @@ class TestFailover:
     ) -> None:
         primary.gate = asyncio.Event()
         assert await ring("ping") == (Backend.SECONDARY, "secondary: ping")
-        assert ring.circuit_states()[Backend.PRIMARY] is CircuitState.OPEN
+        assert ring.circuit.states[Backend.PRIMARY] is CircuitState.OPEN
 
     @pytest.mark.asyncio
     async def test_all_providers_down_raises(
@@ -114,7 +114,7 @@ class TestFailover:
         with pytest.raises(RequestRejectedError, match="bad request"):
             await ring("ping")
         assert secondary.calls == 0
-        assert ring.circuit_states()[Backend.PRIMARY] is CircuitState.CLOSED
+        assert ring.circuit.states[Backend.PRIMARY] is CircuitState.CLOSED
 
 
 class TestRecoveryProbe:

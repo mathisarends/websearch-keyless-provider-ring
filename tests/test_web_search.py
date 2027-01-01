@@ -135,9 +135,9 @@ class TestCircuits:
             ):
                 await web_search("python")
             clock.advance(60)
-            after_a_minute = web_search.circuit_states()
+            after_a_minute = web_search.circuit.states
             clock.advance(540)
-            after_ten_minutes = web_search.circuit_states()
+            after_ten_minutes = web_search.circuit.states
 
         assert after_a_minute == {
             ProviderName.EXA: CircuitState.HALF_OPEN,
@@ -160,7 +160,7 @@ class TestCircuits:
         async with _web_search(vendors, clock) as web_search:
             with pytest.raises(RequestRejectedError, match=r"mcp\.exa\.ai rejected"):
                 await web_search("python")
-            states = web_search.circuit_states()
+            states = web_search.circuit.states
 
         assert calls == [EXA]
         assert set(states.values()) == {CircuitState.CLOSED}

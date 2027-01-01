@@ -1,5 +1,5 @@
 import asyncio
-from collections.abc import Awaitable, Callable, Sequence
+from collections.abc import Awaitable, Callable, Mapping, Sequence
 from time import monotonic
 
 from .circuit_breaker import BreakerPolicy, CircuitBreaker, CircuitState, Clock
@@ -8,6 +8,17 @@ from .errors import (
     CircuitOpenError,
     ProviderUnavailableError,
 )
+
+
+class Circuits[Name: str]:
+    """A read-only view of the breakers in a ring."""
+
+    def __init__(self, breakers: Mapping[Name, CircuitBreaker]) -> None:
+        self._breakers = breakers
+
+    @property
+    def states(self) -> dict[Name, CircuitState]:
+        return {name: breaker.state for name, breaker in self._breakers.items()}
 
 
 class ProviderRing[Name: str, Result, **Params]:
@@ -39,9 +50,7 @@ class ProviderRing[Name: str, Result, **Params]:
             (name, provider, CircuitBreaker(name, policy=breaker_policy, clock=clock))
             for name, provider in providers
         ]
-
-    def circuit_states(self) -> dict[Name, CircuitState]:
-        return {name: breaker.state for name, _, breaker in self._members}
+        self.circuit = Circuits({name: breaker for name, _, breaker in self._members})
 
     async def __call__(
         self, *args: Params.args, **kwargs: Params.kwargs
