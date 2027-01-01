@@ -17,8 +17,6 @@ class _FirecrawlResponse(BaseModel):
 
 
 class Firecrawl:
-    """Firecrawl's search endpoint, which allows a small quota without an API key."""
-
     def __init__(self, http_client: httpx2.AsyncClient) -> None:
         self._http_client = http_client
 

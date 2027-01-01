@@ -12,8 +12,6 @@ _PARALLEL_MCP_URL = "https://search.parallel.ai/mcp"
 
 
 class Parallel:
-    """Parallel's public MCP server. Its tool answers with JSON inside the text."""
-
     def __init__(self, http_client: httpx2.AsyncClient) -> None:
         self._http_client = http_client
         self._session_id = uuid4().hex
@@ -23,7 +21,7 @@ class Parallel:
             self._http_client,
             _PARALLEL_MCP_URL,
             "web_search",
-            {
+            arguments={
                 "objective": query.text,
                 "search_queries": [query.text],
                 "session_id": self._session_id,

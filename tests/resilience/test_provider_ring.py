@@ -128,11 +128,12 @@ class TestRecoveryProbe:
         primary.gate = asyncio.Event()
         clock.advance(60)
 
-        probe = asyncio.create_task(ring("probe"))
-        await asyncio.sleep(0)
-        assert await ring("during") == (Backend.SECONDARY, "secondary: during")
-        primary.gate.set()
-        assert await probe == (Backend.PRIMARY, "primary: probe")
+        async with asyncio.timeout(1):
+            probe = asyncio.create_task(ring("probe"))
+            await asyncio.sleep(0)
+            assert await ring("during") == (Backend.SECONDARY, "secondary: during")
+            primary.gate.set()
+            assert await probe == (Backend.PRIMARY, "primary: probe")
         assert primary.calls == 2
 
 

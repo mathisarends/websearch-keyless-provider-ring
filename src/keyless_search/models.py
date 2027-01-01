@@ -3,7 +3,6 @@ from typing import Annotated
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_validator
 
-# Keeps one verbose provider from flooding the caller, which is often an LLM's context window.
 _MAX_SNIPPET_CHARS = 1000
 
 
@@ -15,8 +14,6 @@ class ProviderName(StrEnum):
 
 
 class SearchQuery(BaseModel):
-    """A validated request. Invalid input never reaches a provider, so it cannot trip a breaker."""
-
     model_config = ConfigDict(frozen=True)
 
     text: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]

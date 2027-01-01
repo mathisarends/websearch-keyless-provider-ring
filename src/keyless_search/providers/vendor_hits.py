@@ -4,8 +4,6 @@ from keyless_search.models import SearchHit
 
 
 class VendorHit(BaseModel):
-    """The hit shape that Keenable, Parallel and Firecrawl share, apart from the snippet's field name."""
-
     url: str = Field(min_length=1)
     title: str = ""
     snippet: str = Field(

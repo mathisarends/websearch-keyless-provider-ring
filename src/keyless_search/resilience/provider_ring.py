@@ -11,8 +11,6 @@ from .errors import (
 
 
 class Circuits[Name: str]:
-    """A read-only view of the breakers in a ring."""
-
     def __init__(self, breakers: Mapping[Name, CircuitBreaker]) -> None:
         self._breakers = breakers
 
@@ -22,16 +20,6 @@ class Circuits[Name: str]:
 
 
 class ProviderRing[Name: str, Result, **Params]:
-    """Calls interchangeable providers in priority order. Each provider has its own breaker.
-
-    The first provider that answers wins. A failing provider is skipped until its
-    breaker lets a probe through. In the meantime, traffic goes to the next
-    provider in line, and it returns to the preferred one once that recovers.
-
-    The ring knows nothing about HTTP. Providers report a temporary outage as
-    ProviderUnavailableError, and every other exception passes through unchanged.
-    """
-
     def __init__(
         self,
         purpose: str,
@@ -41,24 +29,21 @@ class ProviderRing[Name: str, Result, **Params]:
         breaker_policy: BreakerPolicy | None = None,
         clock: Clock = monotonic,
     ) -> None:
-        names = [name for name, _ in providers]
-        if len(set(names)) != len(names):
-            raise ValueError("Every provider in a ring needs a unique name.")
         self._purpose = purpose
         self._timeout_seconds = timeout_seconds
-        self._members = [
-            (name, provider, CircuitBreaker(name, policy=breaker_policy, clock=clock))
-            for name, provider in providers
-        ]
-        self.circuit = Circuits({name: breaker for name, _, breaker in self._members})
+        self._providers = _by_unique_name(providers)
+        self._breakers = {
+            name: CircuitBreaker(name, policy=breaker_policy, clock=clock)
+            for name in self._providers
+        }
+        self.circuit = Circuits(self._breakers)
 
     async def __call__(
         self, *args: Params.args, **kwargs: Params.kwargs
     ) -> tuple[Name, Result]:
-        """Return the name and the answer of the first provider that answers."""
-        for name, provider, breaker in self._members:
+        for name, provider in self._providers.items():
             try:
-                with breaker.guard():
+                with self._breakers[name].guard():
                     result = await self._call_with_timeout(provider, *args, **kwargs)
             except (CircuitOpenError, ProviderUnavailableError):
                 continue
@@ -80,3 +65,13 @@ class ProviderRing[Name: str, Result, **Params]:
             raise ProviderUnavailableError(
                 f"no answer within {self._timeout_seconds:g}s"
             ) from error
+
+
+def _by_unique_name[Name: str, Provider](
+    providers: Sequence[tuple[Name, Provider]],
+) -> dict[Name, Provider]:
+    by_name = dict(providers)
+    if len(by_name) != len(providers):
+        # smelt: ignore[modeling/prefer-domain-exception] -- a wiring mistake, not a provider failure
+        raise ValueError("Every provider in a ring needs a unique name.")
+    return by_name

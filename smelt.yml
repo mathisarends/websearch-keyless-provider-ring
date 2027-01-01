@@ -1,0 +1,28 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/mathisarends/smelt/v0.43.0/docs/schema/smelt.schema.json
+version: 6
+extends: [.smelt/style.yml]
+
+project:
+  root_packages: [keyless_search]
+  source_roots: [src]
+  test_roots: [tests]
+
+architecture:
+  import_graph: {cycles: [modules]}
+
+tests:
+  layout: mirror
+
+docs:
+  allow: [README.md]
+  prose_budgets: {README.md: 400}
+
+rules:
+  api/misplaced-dunder-all: on
+  architecture/import-cycle: on
+  complexity/inline-constructor-receiver: on
+  docs/excess-instruction-words: {max: 250}
+  modeling/duplicate-str-enum: on
+  modeling/prefer-domain-exception: {base: keyless_search.resilience.errors.ProviderError}
+  typing/prefer-type-statement: on
+  visibility/foreign-private-access: on

@@ -9,8 +9,6 @@ _KEENABLE_URL = "https://api.keenable.ai/v1/search/public"
 
 
 class Keenable:
-    """Keenable's public search endpoint."""
-
     def __init__(self, http_client: httpx2.AsyncClient) -> None:
         self._http_client = http_client
 

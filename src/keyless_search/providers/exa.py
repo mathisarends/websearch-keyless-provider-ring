@@ -9,20 +9,12 @@ from .mcp import call_mcp_tool
 
 _EXA_MCP_URL = "https://mcp.exa.ai/mcp"
 
-# Exa answers with text blocks separated by "---", one block per hit:
-#
-#   Title: Coroutines and Tasks
-#   URL: https://docs.python.org/3/library/asyncio-task.html
-#   Highlights:
-#   asyncio.timeout(delay) returns an asynchronous context manager ...
 _BLOCK_SEPARATOR = "\n---\n"
 _URL_LINE = re.compile(r"^URL:[ \t]*(https?://\S+)", re.MULTILINE)
 _TITLE_LINE = re.compile(r"^Title:[ \t]*(.*)$", re.MULTILINE)
 
 
 class Exa:
-    """Exa's public MCP server."""
-
     def __init__(self, http_client: httpx2.AsyncClient) -> None:
         self._http_client = http_client
 
@@ -31,7 +23,7 @@ class Exa:
             self._http_client,
             _EXA_MCP_URL,
             "web_search_exa",
-            {"query": query.text, "numResults": query.limit},
+            arguments={"query": query.text, "numResults": query.limit},
         )
         return _parse_hits(text)[: query.limit]
 

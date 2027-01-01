@@ -62,6 +62,27 @@ class TestProviders:
         assert result == SearchResult(provider=ProviderName.EXA, hits=[hit])
 
     @pytest.mark.asyncio
+    async def test_exa_separates_its_hits_with_a_line_of_dashes(
+        self, clock: FakeClock
+    ) -> None:
+        def vendors(_: httpx2.Request) -> httpx2.Response:
+            return _mcp_text(
+                "Title: Python\nURL: https://python.org\nHighlights:\nThe language"
+                "\n---\n"
+                "Title: PyPI\nURL: https://pypi.org\nHighlights:\nThe package index"
+            )
+
+        async with _web_search(vendors, clock) as web_search:
+            result = await web_search("python")
+
+        assert result.hits == [
+            SearchHit(url="https://python.org", title="Python", snippet="The language"),
+            SearchHit(
+                url="https://pypi.org", title="PyPI", snippet="The package index"
+            ),
+        ]
+
+    @pytest.mark.asyncio
     async def test_failover_follows_the_priority_order_and_returns(
         self, clock: FakeClock
     ) -> None:
@@ -146,6 +167,24 @@ class TestCircuits:
             ProviderName.FIRECRAWL: CircuitState.HALF_OPEN,
         }
         assert after_ten_minutes[ProviderName.KEENABLE] is CircuitState.HALF_OPEN
+
+    @pytest.mark.asyncio
+    async def test_retry_after_as_a_date_falls_back_to_the_computed_cooldown(
+        self, clock: FakeClock
+    ) -> None:
+        def vendors(_: httpx2.Request) -> httpx2.Response:
+            date = "Wed, 21 Oct 2037 07:28:00 GMT"
+            return httpx2.Response(429, headers={"Retry-After": date})
+
+        async with _web_search(vendors, clock) as web_search:
+            with pytest.raises(
+                AllProvidersUnavailableError, match="temporarily unavailable"
+            ):
+                await web_search("python")
+            clock.advance(60)
+            states = web_search.circuit.states
+
+        assert set(states.values()) == {CircuitState.HALF_OPEN}
 
     @pytest.mark.asyncio
     async def test_rejected_request_trips_nothing_and_does_not_fail_over(
